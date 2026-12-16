@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Desde el avión</title>
+<meta name="description" content="Elige un avión que vuela sobre España y mira en 3D lo que tiene debajo: ciudades, costa y montañas, con imágenes de satélite y relieve.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css" rel="stylesheet">
+<style>
+:root{--ink:#0f1a24;--bg:#eef2f5;--glass:rgba(12,20,28,.86);--lt:#f2f6f9;--mut:#9fb0bf;--acc:#0a84c6;--sel:#ff5a36}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{font:15px/1.45 Inter,system-ui,sans-serif;color:var(--ink);background:var(--bg);overflow:hidden}
+h1,.cs{font-family:"Inter Tight",Inter,sans-serif}
+button,input{font:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--sel);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+#ov,#v3{position:fixed;inset:0}
+#v3{display:none;background:#9cc3e6;touch-action:none}
+body.sel #v3{display:block}
+body.sel #ov{inset:auto;top:calc(12px + env(safe-area-inset-top));right:12px;width:min(38vw,320px);height:min(26vh,220px);border-radius:14px;overflow:hidden;z-index:6;border:2px solid #fff;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+body.sel #ov .maplibregl-ctrl-attrib{display:none}
+
+header{position:fixed;z-index:5;top:0;left:0;right:0;padding:calc(12px + env(safe-area-inset-top)) 14px 0;pointer-events:none}
+header .card{pointer-events:auto;max-width:520px;background:var(--glass);color:var(--lt);border-radius:16px;padding:14px 16px;backdrop-filter:blur(8px);box-shadow:0 6px 24px rgba(0,0,0,.25)}
+body.sel header{display:none}
+h1{margin:0;font-size:26px;line-height:1.05;font-weight:700}
+header p{margin:6px 0 10px;color:#cfdbe5}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chip{background:rgba(255,255,255,.12);color:var(--lt);border:0;border-radius:999px;padding:0 14px;min-height:36px}
+.chip:hover{background:rgba(255,255,255,.22)}
+#q{flex:1 1 140px;min-height:40px;border-radius:10px;border:0;padding:0 12px;font-size:16px;background:#fff;color:var(--ink)}
+#status{margin-top:10px;font-size:13px;color:var(--mut)}
+#status b{color:var(--lt);font-weight:600}
+
+#panel{position:fixed;z-index:7;left:0;right:0;bottom:0;padding:12px 14px calc(12px + env(safe-area-inset-bottom));display:none;pointer-events:none}
+body.sel #panel{display:block}
+#panel .card{pointer-events:auto;max-width:640px;background:var(--glass);color:var(--lt);border-radius:18px;padding:14px 16px;backdrop-filter:blur(8px)}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.cs{font-size:28px;font-weight:700;line-height:1}
+#sub{color:var(--mut);font-size:13px;margin-top:4px}
+#near{font-size:17px;margin:10px 0 8px;font-weight:600}
+#near span{color:var(--sel)}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:10px}
+.stats div{background:rgba(255,255,255,.08);border-radius:10px;padding:6px 10px}
+.stats small{display:block;color:var(--mut);font-size:12px}
+.stats b{font-size:17px}
+.views{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.views button{min-height:44px;border:0;border-radius:10px;background:rgba(255,255,255,.12);color:var(--lt);font-weight:600;font-size:14px}
+.views button[aria-pressed=true]{background:var(--sel);color:#fff}
+#back{min-height:40px;border:0;border-radius:10px;background:#fff;color:var(--ink);font-weight:600;padding:0 14px;white-space:nowrap}
+.foot{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--mut)}
+.foot button{background:none;border:0;color:var(--lt);text-decoration:underline;padding:4px 0;font-size:12px}
+#hint{position:fixed;z-index:6;left:50%;top:calc(16px + env(safe-area-inset-top));transform:translateX(-50%);background:var(--glass);color:var(--lt);padding:6px 12px;border-radius:999px;font-size:13px;display:none;pointer-events:none}
+body.sel #hint{display:block}
+@media (max-width:600px){body.sel #hint{left:12px;transform:none;max-width:calc(100% - 44vw - 30px)}}
+@media (min-width:900px){#panel .card{margin-left:0}}
+</style>
+</head>
+<body>
+
+<div id="ov" aria-label="Mapa de vuelos sobre España"></div>
+<div id="v3" aria-label="Vista simulada desde el avión"></div>
+
+<header>
+  <div class="card">
+    <h1>Desde el avión</h1>
+    <p>Toca un avión sobre España y mira lo que tiene debajo.</p>
+    <div class="row">
+      <button class="chip" data-go="sevilla">Sevilla</button>
+      <button class="chip" data-go="madrid">Madrid</button>
+      <button class="chip" data-go="barcelona">Barcelona</button>
+      <button class="chip" data-go="espana">Toda España</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <input id="q" placeholder="Buscar vuelo (p. ej. IBE, VLG…)" autocomplete="off" aria-label="Buscar vuelo por indicativo o matrícula">
+    </div>
+    <div id="status">Cargando vuelos…</div>
+  </div>
+</header>
+
+<div id="hint">Arrastra para mirar alrededor</div>
+
+<section id="panel" aria-live="polite">
+  <div class="card">
+    <div class="top">
+      <div><div class="cs" id="cs">—</div><div id="sub"></div></div>
+      <button id="back">← Mapa</button>
+    </div>
+    <div id="near"></div>
+    <div class="stats">
+      <div><small>Altitud</small><b id="alt">—</b></div>
+      <div><small>Velocidad</small><b id="spd">—</b></div>
+      <div><small>Rumbo</small><b id="hdg">—</b></div>
+    </div>
+    <div class="views" role="group" aria-label="Punto de vista">
+      <button data-v="cab" aria-pressed="true">Cabina</button>
+      <button data-v="izq" aria-pressed="false">Vent. izq.</button>
+      <button data-v="dch" aria-pressed="false">Vent. dcha.</button>
+      <button data-v="baj" aria-pressed="false">Debajo</button>
+    </div>
+    <div class="foot">
+      <span id="src"></span>
+      <span><button id="lbl">Ocultar nombres</button> · <button id="reset">Centrar vista</button></span>
+    </div>
+  </div>
+</section>
+
+<script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const rad = Math.PI / 180, R = 6371008.8;
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const nf = n => Math.round(n).toLocaleString('es-ES');
+
+/* ---------- Ciudades para "sobrevolando…" ---------- */
+const CITIES = [["Madrid",40.4168,-3.7038],["Sevilla",37.3891,-5.9845],["Barcelona",41.3874,2.1686],["Valencia",39.4699,-0.3763],["Málaga",36.7213,-4.4214],["Bilbao",43.263,-2.935],["Zaragoza",41.6488,-0.8891],["Córdoba",37.8882,-4.7794],["Granada",37.1773,-3.5986],["Cádiz",36.5271,-6.2886],["Huelva",37.2614,-6.9447],["Jerez",36.6866,-6.1361],["Almería",36.834,-2.4637],["Murcia",37.9922,-1.1307],["Alicante",38.3452,-0.481],["Palma",39.5696,2.6502],["Ibiza",38.9067,1.4206],["Las Palmas",28.1235,-15.4363],["Santa Cruz de Tenerife",28.4636,-16.2518],["Valladolid",41.6523,-4.7245],["Salamanca",40.9701,-5.6635],["Toledo",39.8628,-4.0273],["Badajoz",38.8794,-6.9707],["Cáceres",39.4753,-6.3724],["A Coruña",43.3623,-8.4115],["Santiago de Compostela",42.8782,-8.5448],["Vigo",42.2406,-8.7207],["Oviedo",43.3614,-5.8494],["Gijón",43.5322,-5.6611],["Santander",43.4623,-3.8099],["San Sebastián",43.3183,-1.9812],["Pamplona",42.8125,-1.6458],["Logroño",42.4627,-2.445],["Vitoria",42.8467,-2.6716],["Burgos",42.3439,-3.6969],["León",42.5987,-5.5671],["Tarragona",41.1189,1.2445],["Girona",41.9794,2.8214],["Lleida",41.6176,0.62],["Castellón",39.9864,-0.0513],["Albacete",38.9943,-1.8585],["Cuenca",40.0704,-2.1374],["Guadalajara",40.6292,-3.1614],["Segovia",40.9429,-4.1088],["Ávila",40.6566,-4.6818],["Jaén",37.7796,-3.7849],["Ciudad Real",38.9848,-3.9274],["Teruel",40.3456,-1.1065],["Huesca",42.1401,-0.4089],["Soria",41.7666,-2.479],["Lugo",43.0097,-7.556],["Ourense",42.3358,-7.8639],["Pontevedra",42.431,-8.6444],["Palencia",42.0095,-4.5288],["Zamora",41.5035,-5.7446],["Mérida",38.9161,-6.3437],["Algeciras",36.1408,-5.4562],["Marbella",36.5101,-4.8825],["Benidorm",38.5411,-0.1225],["Mahón",39.8885,4.2658],["Arrecife",28.963,-13.5477],["Puerto del Rosario",28.5004,-13.8627],["Ceuta",35.8894,-5.3213],["Melilla",35.2923,-2.9381],["Lisboa",38.7223,-9.1393],["Oporto",41.1579,-8.6291],["Andorra la Vella",42.5063,1.5218],["Gibraltar",36.1408,-5.3536],["Tánger",35.7595,-5.834],["Toulouse",43.6047,1.4442],["Burdeos",44.8378,-0.5792]];
+
+function dest(lon, lat, brg, d) {
+  const a = d / R, b = brg * rad, f1 = lat * rad, l1 = lon * rad;
+  const f2 = Math.asin(Math.sin(f1) * Math.cos(a) + Math.cos(f1) * Math.sin(a) * Math.cos(b));
+  const l2 = l1 + Math.atan2(Math.sin(b) * Math.sin(a) * Math.cos(f1), Math.cos(a) - Math.sin(f1) * Math.sin(f2));
+  return [l2 / rad, f2 / rad];
+}
+function dist(la1, lo1, la2, lo2) {
+  const dl = (la2 - la1) * rad, dn = (lo2 - lo1) * rad;
+  const h = Math.sin(dl / 2) ** 2 + Math.cos(la1 * rad) * Math.cos(la2 * rad) * Math.sin(dn / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+function bearing(la1, lo1, la2, lo2) {
+  const f1 = la1 * rad, f2 = la2 * rad, dn = (lo2 - lo1) * rad;
+  return (Math.atan2(Math.sin(dn) * Math.cos(f2), Math.cos(f1) * Math.sin(f2) - Math.sin(f1) * Math.cos(f2) * Math.cos(dn)) / rad + 360) % 360;
+}
+function nearest(lat, lon) {
+  let best = null, bd = Infinity;
+  for (const c of CITIES) { const d = dist(lat, lon, c[1], c[2]); if (d < bd) { bd = d; best = c; } }
+  return [best[0], bd];
+}
+
+/* ---------- Estado de los aviones ---------- */
+const planes = new Map();
+let selId = null, source = null, lastFetch = 0, demoMode = false;
+
+function pos(p, now) {
+  let dt = (now - p.t0) / 1000;
+  if (!p.demo) dt = clamp(dt, 0, 90);
+  const [lon, lat] = p.gs > 1 ? dest(p.lon, p.lat, p.trk, p.gs * dt) : [p.lon, p.lat];
+  const k = p.fixT ? clamp(1 - (now - p.fixT) / 3000, 0, 1) : 0;
+  return [lon + (p.oLon || 0) * k, lat + (p.oLat || 0) * k];
+}
+
+/* ---------- Fuentes de datos gratuitas ---------- */
+async function getJSON(url, ms = 10000) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
+  try {
+    const r = await fetch(url, { signal: c.signal, cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+const PTS = [[40.3, -3.7, 250], [41.6, 1.6, 160], [28.4, -15.6, 200]];
+function fromReadsb(ac, now) {
+  return ac.filter(a => typeof a.lat === 'number' && typeof a.lon === 'number').map(a => {
+    const ft = typeof a.alt_geom === 'number' ? a.alt_geom : typeof a.alt_baro === 'number' ? a.alt_baro : 0;
+    return {
+      id: String(a.hex), cs: String(a.flight || '').trim() || String(a.r || a.hex).toUpperCase(),
+      type: String(a.t || ''), reg: String(a.r || ''), lat: a.lat, lon: a.lon,
+      ground: a.alt_baro === 'ground', alt: ft * 0.3048, gs: (a.gs || 0) * 0.514444,
+      trk: a.track ?? a.true_heading ?? a.mag_heading ?? 0, t0: now - (a.seen_pos || 0) * 1000
+    };
+  });
+}
+async function readsb(base, pause) {
+  const now = Date.now(), out = [];
+  for (const [la, lo, r] of PTS) {
+    const j = await getJSON(`${base}/v2/point/${la}/${lo}/${r}`);
+    out.push(...fromReadsb(j.ac || j.aircraft || [], now));
+    if (pause) await sleep(pause);
+  }
+  if (!out.length) throw new Error('sin datos');
+  return out;
+}
+async function opensky() {
+  const j = await getJSON('https://opensky-network.org/api/states/all?lamin=27&lomin=-19&lamax=44.5&lomax=5');
+  const now = Date.now();
+  const out = (j.states || []).filter(s => s[5] != null && s[6] != null).map(s => ({
+    id: String(s[0]), cs: String(s[1] || '').trim() || String(s[0]).toUpperCase(), type: '', reg: '',
+    lat: s[6], lon: s[5], ground: !!s[8], alt: s[13] ?? s[7] ?? 0, gs: s[9] || 0, trk: s[10] || 0,
+    t0: now - Math.max(0, (j.time || 0) - (s[3] || j.time || 0)) * 1000
+  }));
+  if (!out.length) throw new Error('sin datos');
+  return out;
+}
+const SOURCES = [
+  { name: 'adsb.lol', url: 'https://adsb.lol', every: 12000, fn: () => readsb('https://api.adsb.lol', 0) },
+  { name: 'airplanes.live', url: 'https://airplanes.live', every: 15000, fn: () => readsb('https://api.airplanes.live', 1100) },
+  { name: 'OpenSky Network', url: 'https://opensky-network.org', every: 30000, fn: opensky }
+];
+
+function demo() {
+  const now = Date.now(), C = n => CITIES.find(c => c[0] === n);
+  const pairs = [["Madrid","Barcelona"],["Barcelona","Sevilla"],["Madrid","Las Palmas"],["Bilbao","Málaga"],["Madrid","Palma"],["Valencia","A Coruña"],["Sevilla","Palma"],["Málaga","Oporto"],["Madrid","Vigo"],["Barcelona","Lisboa"],["Alicante","Bilbao"],["Granada","Barcelona"]];
+  const pre = ['IBE','VLG','RYR','AEA','EZY','IBS'], typ = ['A320','A321','B738','A20N','A332','A319'];
+  const out = pairs.map(([a, b], i) => {
+    const A = C(a), B = C(b), f = .2 + ((i * 37) % 60) / 100;
+    const lat = A[1] + (B[1] - A[1]) * f, lon = A[2] + (B[2] - A[2]) * f;
+    return { id: 'demo' + i, cs: pre[i % 6] + (1200 + i * 337), type: typ[i % 6], reg: '', lat, lon, alt: 9000 + (i % 5) * 600, gs: 230, trk: bearing(lat, lon, B[1], B[2]), t0: now, ground: false, demo: true };
+  });
+  out.push({ id: 'demoSVQ', cs: 'VLG2214', type: 'A320', reg: '', lat: 37.36, lon: -5.80, alt: 1200, gs: 90, trk: 281, t0: now, ground: false, demo: true });
+  out.push({ id: 'demoMAD', cs: 'IBE3105', type: 'A321', reg: '', lat: 40.36, lon: -3.60, alt: 1500, gs: 90, trk: 306, t0: now, ground: false, demo: true });
+  return out;
+}
+
+function merge(list) {
+  const now = Date.now(), seen = new Set();
+  for (const p of list) {
+    if (seen.has(p.id)) continue;
+    seen.add(p.id);
+    const old = planes.get(p.id);
+    if (old) {
+      const a = pos(old, now), b = pos(p, now);
+      const dl = a[0] - b[0], dn = a[1] - b[1];
+      if (Math.abs(dl) < .2 && Math.abs(dn) < .2) { p.oLon = dl; p.oLat = dn; p.fixT = now; }
+    }
+    planes.set(p.id, p);
+  }
+  for (const [id, p] of planes) {
+    if (!seen.has(id) && !(id === selId && now - p.t0 < 120000)) planes.delete(id);
+  }
+}
+
+let srcIdx = 0, timer = 0;
+async function refresh() {
+  clearTimeout(timer);
+  for (let k = 0; k < SOURCES.length; k++) {
+    const s = SOURCES[(srcIdx + k) % SOURCES.length];
+    try {
+      const list = await s.fn();
+      srcIdx = (srcIdx + k) % SOURCES.length;
+      if (demoMode) { planes.clear(); demoMode = false; }
+      source = s; lastFetch = Date.now(); merge(list); updOv(); status();
+      timer = setTimeout(refresh, s.every);
+      return;
+    } catch (e) { console.warn(s.name, e); }
+  }
+  if (!demoMode) { demoMode = true; source = null; planes.clear(); merge(demo()); updOv(); }
+  status();
+  timer = setTimeout(refresh, 60000);
+}
+
+function status() {
+  const n = [...planes.values()].filter(p => !p.ground).length;
+  if (demoMode) {
+    $('status').innerHTML = '<b>Modo demostración</b> · no se ha podido conectar con los datos en vivo; reintentando cada minuto.';
+  } else if (source) {
+    const s = Math.round((Date.now() - lastFetch) / 1000);
+    $('status').innerHTML = `<b>${nf(n)} aviones en vuelo</b> · datos de ${source.name} · hace ${s} s`;
+  }
+}
+setInterval(status, 1000);
+
+/* ---------- Mapa general ---------- */
+function planeImg(color) {
+  const s = 64, c = document.createElement('canvas'); c.width = c.height = s;
+  const g = c.getContext('2d'); g.translate(32, 32);
+  const P = [[0,-29],[4,-24],[4,-6],[28,8],[28,13],[4,6],[4,19],[12,25],[12,29],[0,26],[-12,29],[-12,25],[-4,19],[-4,6],[-28,13],[-28,8],[-4,-6],[-4,-24]];
+  g.beginPath(); P.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath();
+  g.lineJoin = 'round'; g.lineWidth = 5; g.strokeStyle = '#fff'; g.stroke();
+  g.fillStyle = color; g.fill();
+  return g.getImageData(0, 0, s, s);
+}
+const ov = new maplibregl.Map({
+  container: 'ov', style: 'https://tiles.openfreemap.org/styles/positron',
+  center: [-3.7, 39.8], zoom: innerWidth < 600 ? 4.6 : 5.3, attributionControl: { compact: true }
+});
+ov.touchZoomRotate.disableRotation(); ov.dragRotate.disable();
+let ovReady = false;
+ov.on('load', () => {
+  ov.addImage('pl', planeImg('#0a84c6'), { pixelRatio: 2 });
+  ov.addImage('pg', planeImg('#8a96a3'), { pixelRatio: 2 });
+  ov.addImage('ps', planeImg('#ff5a36'), { pixelRatio: 2 });
+  ov.addSource('ac', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  ov.addLayer({
+    id: 'ac', type: 'symbol', source: 'ac',
+    layout: {
+      'symbol-sort-key': ['case', ['get', 'sel'], 1, 0],
+      'icon-image': ['case', ['get', 'sel'], 'ps', ['get', 'ground'], 'pg', 'pl'],
+      'icon-size': ['case', ['get', 'sel'], 1.5, 1],
+      'icon-rotate': ['get', 'trk'], 'icon-rotation-alignment': 'map',
+      'icon-allow-overlap': true, 'icon-ignore-placement': true,
+      'text-field': ['step', ['zoom'], '', 7, ['get', 'cs']], 'text-font': ['Noto Sans Regular'],
+      'text-size': 11, 'text-offset': [0, 1.5], 'text-anchor': 'top', 'text-optional': true
+    },
+    paint: { 'text-color': '#1b2733', 'text-halo-color': '#fff', 'text-halo-width': 1.2 }
+  });
+  ovReady = true; updOv();
+});
+ov.on('click', e => {
+  const { x, y } = e.point, r = 20;
+  const fs = ov.queryRenderedFeatures([[x - r, y - r], [x + r, y + r]], { layers: ['ac'] });
+  if (!fs.length) return;
+  let best = fs[0], bd = Infinity;
+  for (const f of fs) { const q = ov.project(f.geometry.coordinates), d = (q.x - x) ** 2 + (q.y - y) ** 2; if (d < bd) { bd = d; best = f; } }
+  select(best.properties.id);
+});
+ov.on('mousemove', e => {
+  const fs = ov.queryRenderedFeatures([[e.point.x - 10, e.point.y - 10], [e.point.x + 10, e.point.y + 10]], { layers: ovReady ? ['ac'] : [] });
+  ov.getCanvas().style.cursor = fs.length ? 'pointer' : '';
+});
+
+function updOv() {
+  if (!ovReady) return;
+  const now = Date.now(), features = [];
+  for (const p of planes.values()) {
+    features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: pos(p, now) },
+      properties: { id: p.id, cs: p.cs, trk: p.trk, ground: p.ground, sel: p.id === selId } });
+  }
+  ov.getSource('ac').setData({ type: 'FeatureCollection', features });
+  if (selId && planes.has(selId)) ov.jumpTo({ center: pos(planes.get(selId), now) });
+}
+setInterval(updOv, 1000);
+
+const GO = { sevilla: [[-5.98, 37.39], 8.5], madrid: [[-3.70, 40.42], 8.3], barcelona: [[2.17, 41.39], 8.3], espana: [[-3.7, 39.8], innerWidth < 600 ? 4.6 : 5.3] };
+document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => {
+  const [c, z] = GO[b.dataset.go]; ov.flyTo({ center: c, zoom: z, speed: 1.6 });
+}));
+$('q').addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  const q = $('q').value.trim().toUpperCase().replace(/\s/g, '');
+  if (!q) return;
+  const hit = [...planes.values()].find(p => p.cs.toUpperCase().replace(/\s/g, '').startsWith(q) || p.reg.toUpperCase().replace(/-/g, '').startsWith(q.replace(/-/g, '')));
+  if (hit) { $('q').blur(); select(hit.id); }
+  else $('status').innerHTML = `<b>No encuentro «${q.replace(/[<>&"']/g, '')}»</b> sobre España ahora mismo.`;
+});
+
+/* ---------- Vista 3D desde el avión ---------- */
+const VIEWS = { cab: { b: 0, p: 76 }, izq: { b: -90, p: 66 }, dch: { b: 90, p: 66 }, baj: { b: 0, p: 0 } };
+let view = 'cab', yaw = 0, tilt = 0, m3 = null, raf = 0, ownCam = false, labels = true;
+
+const STYLE3D = {
+  version: 8,
+  glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+  sources: {
+    sat: { type: 'raster', tileSize: 256, maxzoom: 19,
+      tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+      attribution: 'Imágenes © Esri, Maxar, Earthstar Geographics' },
+    dem: { type: 'raster-dem', tileSize: 256, maxzoom: 14, encoding: 'terrarium',
+      tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+      attribution: 'Relieve: Mapzen / AWS Terrain Tiles' },
+    omt: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' }
+  },
+  sky: { 'sky-color': '#4f8fd0', 'horizon-color': '#cfe2f3', 'fog-color': '#dbe7f1',
+    'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.7, 'fog-ground-blend': 0.35 },
+  terrain: { source: 'dem', exaggeration: 1 },
+  layers: [
+    { id: 'sat', type: 'raster', source: 'sat' },
+    { id: 'bld', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building', minzoom: 13,
+      paint: { 'fill-extrusion-color': '#d8d2c8', 'fill-extrusion-opacity': 0.85,
+        'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 8],
+        'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0] } },
+    { id: 'places', type: 'symbol', source: 'omt', 'source-layer': 'place',
+      filter: ['in', ['get', 'class'], ['literal', ['city', 'town']]],
+      layout: { 'text-field': ['coalesce', ['get', 'name:es'], ['get', 'name']], 'text-font': ['Noto Sans Bold'],
+        'text-size': ['match', ['get', 'class'], 'city', 17, 12], 'text-max-width': 8 },
+      paint: { 'text-color': '#fff', 'text-halo-color': 'rgba(0,0,0,.75)', 'text-halo-width': 1.6 } }
+  ]
+};
+
+function init3d() {
+  m3 = new maplibregl.Map({
+    container: 'v3', style: STYLE3D, center: [-3.7, 40.4], zoom: 10, pitch: 70,
+    maxPitch: 85, interactive: false, fadeDuration: 0, attributionControl: { compact: true },
+    pixelRatio: Math.min(devicePixelRatio || 1, 1.5)
+  });
+  m3.on('error', e => console.warn('3D', e && e.error));
+}
+
+function elev(ll) {
+  try { const v = m3.queryTerrainElevation(ll); return typeof v === 'number' && isFinite(v) ? v : 0; } catch { return 0; }
+}
+function cam() {
+  const p = planes.get(selId); if (!p || !m3) return;
+  const [lon, lat] = pos(p, Date.now());
+  const v = VIEWS[view];
+  const brg = ((p.trk + v.b + yaw) % 360 + 360) % 360;
+  const pitch = clamp(v.p + tilt, 0, 85);
+  const alt = Math.max(p.ground ? 0 : p.alt, elev([lon, lat]) + 60);
+  if (!ownCam && typeof m3.calculateCameraOptionsFromCameraLngLatAltRotation === 'function') {
+    try {
+      const o = m3.calculateCameraOptionsFromCameraLngLatAltRotation({ lng: lon, lat }, alt, brg, pitch);
+      if (o && isFinite(o.zoom)) { m3.jumpTo(o); return; }
+    } catch (e) { console.warn('cámara nativa no disponible', e); }
+    ownCam = true;
+  }
+  const ge = elev([lon, lat]);
+  const H = Math.max(40, alt - ge);
+  const c = dest(lon, lat, brg, H * Math.tan(pitch * rad));
+  const ce = elev(c);
+  const Hc = Math.max(40, alt - ce);
+  const D = Hc / Math.cos(pitch * rad);
+  const h = m3.getCanvas().clientHeight || 600;
+  const ctc = 0.5 * h / Math.tan(36.87 / 2 * rad);
+  const ws = ctc * 40075016.686 * Math.cos(c[1] * rad) / D;
+  m3.jumpTo({ center: c, zoom: clamp(Math.log2(ws / 512), 0, 21), pitch, bearing: brg, elevation: ce });
+}
+function frame() { if (!selId) { raf = 0; return; } cam(); raf = requestAnimationFrame(frame); }
+
+function hud() {
+  const p = planes.get(selId); if (!p) return;
+  const now = Date.now(), [lon, lat] = pos(p, now);
+  $('cs').textContent = p.cs;
+  $('sub').textContent = [p.type, p.reg, p.demo ? 'vuelo simulado' : ''].filter(Boolean).join(' · ') || 'Aeronave ' + p.id.toUpperCase();
+  const [name, d] = nearest(lat, lon);
+  const km = d / 1000;
+  $('near').innerHTML = '';
+  const lead = document.createTextNode(km < 8 ? 'Sobrevolando ' : 'Cerca de ');
+  const city = document.createElement('span'); city.textContent = name;
+  $('near').append(lead, city, document.createTextNode(km < 8 ? '' : ` · a ${nf(km)} km`));
+  $('alt').textContent = p.ground ? 'En tierra' : `${nf(p.alt)} m`;
+  $('spd').textContent = `${nf(p.gs * 3.6)} km/h`;
+  $('hdg').textContent = `${nf(p.trk)}°`;
+  const lost = !p.demo && now - p.t0 > 60000;
+  $('src').textContent = p.demo ? 'Simulación de ejemplo' : lost ? 'Señal perdida · posición estimada' : `Posición en vivo (${source ? source.name : '—'}), interpolada`;
+}
+setInterval(() => selId && hud(), 500);
+
+function select(id) {
+  if (!planes.has(id)) return;
+  selId = id; yaw = 0; tilt = 0;
+  document.body.classList.add('sel');
+  if (!m3) init3d();
+  requestAnimationFrame(() => { ov.resize(); m3.resize(); ov.jumpTo({ zoom: 7 }); });
+  try { history.replaceState(null, '', '#' + id); } catch {}
+  hud(); updOv();
+  if (!raf) raf = requestAnimationFrame(frame);
+}
+function back() {
+  selId = null; document.body.classList.remove('sel');
+  try { history.replaceState(null, '', location.pathname + location.search); } catch {}
+  requestAnimationFrame(() => ov.resize());
+  updOv();
+}
+$('back').addEventListener('click', back);
+addEventListener('keydown', e => { if (e.key === 'Escape' && selId) back(); });
+
+document.querySelectorAll('[data-v]').forEach(b => b.addEventListener('click', () => {
+  view = b.dataset.v; yaw = 0; tilt = 0;
+  document.querySelectorAll('[data-v]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+}));
+$('reset').addEventListener('click', () => { yaw = 0; tilt = 0; });
+$('lbl').addEventListener('click', () => {
+  labels = !labels; $('lbl').textContent = labels ? 'Ocultar nombres' : 'Mostrar nombres';
+  if (m3 && m3.getLayer('places')) m3.setLayoutProperty('places', 'visibility', labels ? 'visible' : 'none');
+});
+
+/* Arrastrar para mirar alrededor */
+const v3el = $('v3'); let drag = null;
+v3el.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, yaw, tilt }; v3el.setPointerCapture(e.pointerId); $('hint').style.display = 'none'; });
+v3el.addEventListener('pointermove', e => {
+  if (!drag) return;
+  yaw = drag.yaw - (e.clientX - drag.x) * 0.25;
+  tilt = clamp(drag.tilt + (e.clientY - drag.y) * 0.15, -85, 30);
+});
+for (const t of ['pointerup', 'pointercancel']) v3el.addEventListener(t, () => { drag = null; });
+
+/* Arranque */
+const wanted = decodeURIComponent(location.hash.slice(1));
+refresh().then(() => { if (wanted && planes.has(wanted)) select(wanted); });
+}
+</script>
+</body>
+</html>
